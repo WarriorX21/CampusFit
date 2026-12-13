@@ -124,13 +124,21 @@ Both suites use disposable MongoDB databases. By default they launch their own M
 
 ## Code0 development experience
 
-Used the local indexer bundled with the [Code0 VS Code extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0) version 2.3.2. The indexer was invoked from the terminal against local Git commits and its generated catalog inspected using Node SQLite. Codex assisted with implementation. No Code0 chat session or model-generated review was used.
+For the three activities below, I ran the local indexer bundled with the [Code0 VS Code extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0) version 2.3.2 against local Git commits and inspected its catalog using Node SQLite. Codex assisted with implementation.
 
 | Activity                         | Code0 assistance                                                                                                                                               | Independent verification and outcome                                                                                                                                                   |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | API test planning                | The first catalog at `047510b` recognized five Express routes. Comparing its routes and HTTP calls revealed that multiline job handlers needed manual tracing. | Read the handlers and exercised them against MongoDB. The moderation test exposed a string versus ObjectId mismatch. New notes now use UUID strings.                                   |
 | Shared rules refactoring         | The import graph at `e459561` linked the API, board and resume editor to `src/domain.js`.                                                                      | Compared their deadline checks, moved them to one shared function and tested the last millisecond of the application day and the start of assessment.                                  |
 | Component and submission testing | The symbol catalog identified the shared Document renderer and Builder in `src/resume.jsx`. HTTP references identified the apply action.                       | Traced both consumers of Document and checked the submitted Classic layout in Chrome. Verified staff see the saved version and added database tests to exclude private scoring inputs. |
+
+### CodeZero security review
+
+CodeZero’s Security Reviewer identified eight findings in commit [`2ce15eb`](https://github.com/WarriorX21/CampusFit/commit/2ce15eb) and rated the risk **high for a public deployment handling real student résumés**. This was a static review. It did not test the live deployment or apply fixes.
+
+CodeZero was exceptionally precise at tracing risks across files. It connected the campus domain check in [registration](https://github.com/WarriorX21/CampusFit/blob/2ce15eb/server/app.js#L162-L184) to the email lookup in [staff approval](https://github.com/WarriorX21/CampusFit/blob/2ce15eb/server/approve.js#L7-L12). A college could confirm that a staff member works there and still approve the wrong account because registration never proves who controls the mailbox. The review recommended verifying mailbox ownership before password setup and approving staff by verified account ID.
+
+It also pinpointed where to rate-limit registration and login. The [login handler](https://github.com/WarriorX21/CampusFit/blob/2ce15eb/server/app.js#L187-L201) runs the expensive password hash even for unknown emails, so limits need to apply before hashing.
 
 ## Limits
 
