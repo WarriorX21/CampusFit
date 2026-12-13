@@ -69,7 +69,14 @@ export function Portfolio({ profile, save, run, say, data }) {
           skills: profile.skills.join(", "),
           items: profile.items.map((i) => ({ ...i, tags: i.tags.join(", ") })),
         }
-      : { name: data.name, year: 2027, backlogs: 0, items: [], skills: "" },
+      : {
+          name: data.name,
+          email: data.email,
+          year: 2027,
+          backlogs: 0,
+          items: [],
+          skills: "",
+        },
   );
   const [repo, url] = useState(""),
     [raw, show] = useState("");
@@ -324,24 +331,51 @@ export function Listing({ data, external, preview, save, say }) {
 }
 export function Manage({ j, save }) {
   const [v, set] = useState(j);
+  const [exception, edit] = useState({});
   return (
-    <form
-      className="block"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save("jobs/" + j._id + "/manage", v, "Listing updated");
-      }}
-    >
-      <h3>Placement controls</h3>
-      {fields(v, set, [
-        ["stage", "Recruitment stage", "text", false, stages],
-        ["prep", "Preparation guide", "area", true],
-        ["source", "Source and year", "text", true],
-      ])}
-      <button className="primary">
-        {j.published ? "Save changes" : "Approve and publish"}
-      </button>
-    </form>
+    <>
+      <form
+        className="block"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save("jobs/" + j._id + "/manage", v, "Listing updated");
+        }}
+      >
+        <h3>Placement controls</h3>
+        {fields(v, set, [
+          ["stage", "Recruitment stage", "text", false, stages],
+          ["prep", "Preparation guide", "area", true],
+          ["source", "Source and year", "text", true],
+        ])}
+        <button className="primary">
+          {j.published ? "Save changes" : "Approve and publish"}
+        </button>
+      </form>
+      <details>
+        <summary>Eligibility exceptions</summary>
+        {j.exceptions?.map((e, k) => (
+          <p key={k}>
+            {e.email} · {e.reason}
+          </p>
+        ))}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            save(
+              "jobs/" + j._id + "/exception",
+              exception,
+              "Eligibility exception recorded",
+            );
+          }}
+        >
+          {fields(exception, edit, [
+            ["email", "Invited student email", "email"],
+            ["reason", "Company authorization and reason"],
+          ])}
+          <button>Grant exception</button>
+        </form>
+      </details>
+    </>
   );
 }
 export function Prep({ data, j, save }) {
@@ -354,6 +388,16 @@ export function Prep({ data, j, save }) {
       <h3>Placement cell guide</h3>
       <p>{j.prep || "No guide yet."}</p>
       <small>{j.source}</small>
+      {data.jobs
+        .filter((i) => i._id !== j._id && ids.includes(i._id) && i.prep)
+        .map((i) => (
+          <details key={i._id}>
+            <summary>
+              Batch {i.year} · {i.source}
+            </summary>
+            <p>{i.prep}</p>
+          </details>
+        ))}
       <h3>Interview experiences</h3>
       {data.notes
         .filter((n) => ids.includes(n.job))

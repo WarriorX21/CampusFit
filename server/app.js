@@ -3,7 +3,14 @@ import session from "express-session";
 import { MongoStore } from "connect-mongo";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { z } from "zod";
-import { stages, sections, gaps, contains, unique } from "../src/domain.js";
+import {
+  accepting,
+  stages,
+  sections,
+  gaps,
+  contains,
+  unique,
+} from "../src/domain.js";
 import { student, listings } from "./seed.js";
 
 const line = z.string().trim().min(1).max(120);
@@ -149,8 +156,14 @@ export async function createApp(
       demo,
       role: u.role,
       name: u.name,
+      email: u.email,
       profile: u.profile,
-      jobs: feed,
+      jobs: staff
+        ? feed
+        : feed.map(({ exceptions, ...j }) => ({
+            ...j,
+            exempt: student && !!exceptions?.some((e) => e.student === u._id),
+          })),
       apps,
       notes: history,
     });
@@ -196,7 +209,7 @@ export async function createApp(
           !data.required.some((t) => contains(data.preferred, t)),
         "Choose required skills and keep preferred skills separate",
       );
-      check(open(data), "Deadline has passed");
+      check(accepting(data), "Deadline has passed");
       if (user.role === "company") data.company = user.name;
       const id = randomUUID();
       await jobs.insertOne({
@@ -228,18 +241,36 @@ export async function createApp(
     },
   );
   app.post(
+    "/api/jobs/:id/exception",
+    allow("staff"),
+    async ({ params, body }, res) => {
+      const { email, reason } = z
+        .object({ email: z.email(), reason: line })
+        .parse(body);
+      const student = await users.findOne({
+        role: "student",
+        $or: [{ email }, { _id: "student", "profile.email": email }],
+      });
+      check(student, "Student not found", 404);
+      const result = await jobs.updateOne(
+        { _id: params.id },
+        { $addToSet: { exceptions: { student: student._id, email, reason } } },
+      );
+      check(result.matchedCount, "Listing not found", 404);
+      res.json({ ok: true });
+    },
+  );
+  app.post(
     "/api/jobs/:id/apply",
     allow("student"),
     async ({ user, params, body }, res) => {
       const listing = await jobs.findOne({ _id: params.id, published: true });
       check(listing, "Listing not found", 404);
+      check(accepting(listing), "Applications closed", 409);
       check(
-        listing.stage === stages[0] && open(listing),
-        "Applications closed",
-        409,
-      );
-      check(
-        user.profile && !gaps(user.profile, listing).length,
+        user.profile &&
+          (!gaps(user.profile, listing).length ||
+            listing.exceptions?.some((e) => e.student === user._id)),
         "Check your eligibility",
         403,
       );
@@ -250,7 +281,17 @@ export async function createApp(
           skills: tags,
         })
         .parse(body);
-      const resume = { ...user.profile, ...selection };
+      const { name, email, branch, year, cgpa, college } = user.profile;
+      const resume = {
+        name,
+        email,
+        branch,
+        year,
+        cgpa,
+        college,
+        ...selection,
+        items: selection.items.map(({ tags, ...visible }) => visible),
+      };
       await applications.insertOne({
         student: user._id,
         job: listing._id,
@@ -320,7 +361,4 @@ export async function createApp(
     });
   });
   return app;
-}
-function open(j) {
-  return Date.parse(j.deadline + "T23:59:59.999+05:30") >= Date.now();
 }

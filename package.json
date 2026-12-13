@@ -6,7 +6,8 @@
   "scripts": {
     "build": "vite build",
     "start": "npm run build && node --env-file-if-exists=.env server/index.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "test:browser": "npm run build && node test/browser.js"
   },
   "dependencies": {
     "connect-mongo": "^6.0.0",

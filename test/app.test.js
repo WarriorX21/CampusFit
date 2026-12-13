@@ -4,7 +4,14 @@ import { MongoMemoryServer } from "mongodb-memory-server-core";
 import { MongoClient } from "mongodb";
 import { createApp } from "../server/app.js";
 import { student, listings } from "../server/seed.js";
-import { draft, evidence, score, gaps, suggestions } from "../src/domain.js";
+import {
+  draft,
+  accepting,
+  evidence,
+  score,
+  gaps,
+  suggestions,
+} from "../src/domain.js";
 
 test("matching accounts for evidence while eligibility remains independent", () => {
   const j = listings()[0];
@@ -19,6 +26,13 @@ test("matching accounts for evidence while eligibility remains independent", () 
     "SQL",
   ]);
   assert.equal(draft(student, j).items[0].title, "Campus Cart");
+});
+test("applications close at midnight in India or when selection starts", () => {
+  const j = { deadline: "2027-01-01" };
+  const midnight = Date.parse("2027-01-01T18:30:00Z");
+  assert.ok(accepting(j, midnight - 1));
+  assert.ok(!accepting(j, midnight));
+  assert.ok(!accepting({ ...j, stage: "Assessment" }, midnight - 1));
 });
 test("campus workflow with real MongoDB", async (t) => {
   const mongo = await MongoMemoryServer.create();
@@ -63,7 +77,14 @@ test("campus workflow with real MongoDB", async (t) => {
   await request(path + "apply", resume, 404);
   await login("staff");
   await request(path + "manage", j);
+  await request("jobs/Pulse/exception", {
+    email: student.email,
+    reason: "Approved by recruiter",
+  });
   await login("student");
+  const pulse = (await request("state")).jobs.find((j) => j._id === "Pulse");
+  assert.ok(pulse.exempt);
+  assert.equal(pulse.exceptions, undefined);
   await request(path + "notes", { year: 2026, text: "Practice SQL" }, 201);
   assert.equal((await request("state")).notes.length, 0);
   await request(path + "apply", resume, 201);
@@ -76,6 +97,8 @@ test("campus workflow with real MongoDB", async (t) => {
   const company = await request("state");
   assert.equal(company.apps[0].resume.name, student.name);
   assert.equal(company.apps[0].score, undefined);
+  assert.equal(company.apps[0].resume.backlogs, undefined);
+  assert.equal(company.apps[0].resume.items[0].tags, undefined);
   assert.ok(company.jobs.every((job) => job.company === "Orbit"));
   assert.equal(await db.collection("applications").countDocuments(), 1);
   await login("student");

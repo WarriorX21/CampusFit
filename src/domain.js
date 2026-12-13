@@ -24,6 +24,7 @@ export const contains = (a, s) => a.some((x) => key(x) === key(s));
 export const skills = (p) =>
   unique([...p.skills, ...p.items.flatMap((i) => i.tags)]);
 export function gaps(p, j) {
+  if (j.exempt) return [];
   return [
     p.cgpa < j.cgpa && "Minimum CGPA " + j.cgpa,
     j.branches.length &&
@@ -51,6 +52,11 @@ export function score(p, j) {
     j.preferred.length
       ? average(j.required) * 0.8 + average(j.preferred) * 0.2
       : average(j.required),
+  );
+}
+export function accepting({ stage = stages[0], deadline }, now = Date.now()) {
+  return (
+    stage === stages[0] && Date.parse(deadline + "T23:59:59.999+05:30") >= now
   );
 }
 export function draft(p, j) {

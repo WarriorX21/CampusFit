@@ -1,0 +1,110 @@
+import { chromium } from "playwright-core";
+import assert from "node:assert/strict";
+import { MongoMemoryServer } from "mongodb-memory-server-core";
+import { MongoClient } from "mongodb";
+import { createApp } from "../server/app.js";
+const mongo = await MongoMemoryServer.create();
+const client = await MongoClient.connect(mongo.getUri());
+const app = await createApp(client.db("browser"));
+const server = app.listen(0, "127.0.0.1");
+let b;
+try {
+  b = await chromium.launch({ channel: "chrome" });
+  const p = await b.newPage({
+    baseURL: "http://127.0.0.1:" + server.address().port,
+    viewport: { width: 1440, height: 1000 },
+  });
+  p.setDefaultTimeout(4500);
+  p.on("console", (m) => console.log(m.text()));
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.message));
+  const click = (name) =>
+    p.getByRole("button", { name, exact: true }).first().click();
+  await p.goto("http://127.0.0.1:" + server.address().port);
+  await p.waitForSelector(".card");
+  await p.screenshot({ path: "docs/opportunities.png" });
+  await click("Preparation");
+  await p.waitForSelector("textarea");
+  await click("Build resume");
+  await p.waitForSelector(".sheet");
+  await p.screenshot({ path: "docs/resume.png" });
+  const pdf = await p.pdf({
+    preferCSSPageSize: true,
+    path: ".local/resume.pdf",
+  });
+  assert.equal(pdf.toString("latin1").match(/\/Type \/Page\b/g).length, 1);
+  await p.locator(".controls select").selectOption("Classic");
+  await p.locator(".choice input").first().uncheck();
+  await click("Apply now");
+  await p.getByText("Application submitted", { exact: false }).waitFor();
+  await p.locator("summary").click();
+  assert.ok(await p.locator(".Classic").isVisible());
+  await click("Portfolio");
+  await p.locator("input[type=file]").setInputFiles(".local/resume.pdf");
+  await p.locator("textarea[readonly]").waitFor();
+  console.log("PDF import and export OK");
+  await click("Opportunities");
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.screenshot({ path: ".local/mobile.png" });
+  assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
+  await p.locator(".account button").first().click();
+  await click("Company demo");
+  await p.locator("#detail nav").getByText("Applications").click();
+  await p.locator("summary").click();
+  await p.getByText("aarav@example.com", { exact: false }).first().waitFor();
+  await click("Post role");
+  await p.waitForSelector("textarea");
+  console.log("Company OK");
+  await p.locator(".account button").first().click();
+  await click("Placement cell demo");
+  await p.waitForSelector(".block");
+  console.log("Staff OK");
+  await p.locator(".account button").first().click();
+  await click("Student demo");
+  await click("Match external JD");
+  await p.getByLabel("Company").fill("Example");
+  await p.getByLabel("Job title").fill("Data Engineer");
+  await p.getByLabel("Paste job description").fill("Python, SQL");
+  await click("+ Python");
+  await click("Tailor resume");
+  await p.getByText("Transit Atlas", { exact: true }).last().waitFor();
+  assert.equal(await p.getByText("Apply now").count(), 0);
+  console.log("External JD OK");
+  await click("Portfolio");
+  await p.route("https://api.github.com/repos/demo/test", (route) =>
+    route.fulfill({
+      json: {
+        name: "Test project",
+        description: "Built a dashboard",
+        topics: ["react"],
+        language: "JavaScript",
+        html_url: "https://github.com/demo/test",
+      },
+    }),
+  );
+  await p.getByLabel("Public GitHub repository").fill("demo/test");
+  await click("Import GitHub");
+  await p.getByText("Project · Test project").waitFor();
+  await click("Save portfolio");
+  await p.waitForSelector(".card");
+  const profile = (await (await p.request.get("/api/state")).json()).profile;
+  assert.equal(profile.items.at(-1).title, "Test project");
+  profile.items = Array.from({ length: 6 }, (_, i) => ({
+    ...profile.items[0],
+    title: "Project " + i,
+    text: "Designed an accessible website. ".repeat(15),
+    outcome: "Impact ".repeat(25),
+  }));
+  assert.ok((await p.request.post("/api/profile", { data: profile })).ok());
+  await p.reload();
+  await click("Build again");
+  await p.getByText("Remove content to fit one page").waitFor();
+  assert.ok(await p.getByRole("button", { name: "Print / PDF" }).isDisabled());
+  assert.deepEqual(errors, []);
+  console.log("Mock GitHub import and overflow OK");
+} finally {
+  await b?.close();
+  server.close();
+  await client.close();
+  await mongo.stop();
+}

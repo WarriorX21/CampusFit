@@ -4,7 +4,7 @@ import {
   skills,
   score,
   gaps,
-  stages,
+  accepting,
   contains,
   sections,
 } from "./domain.js";
@@ -72,8 +72,7 @@ export function Builder({ j, profile: p, navigate, save, data }) {
       : null;
   const blocked = data.apps.some((a) => a.job === j._id)
     ? "Already applied"
-    : j.stage !== stages[0] ||
-        Date.parse(j.deadline + "T23:59:59.999+05:30") < Date.now()
+    : !accepting(j)
       ? "Applications closed"
       : gaps(p, j).join(" · ");
   function toggle(k, x) {

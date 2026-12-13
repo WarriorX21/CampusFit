@@ -14,7 +14,15 @@ import {
   Plus,
   IndianRupee,
 } from "lucide-react";
-import { score, skills, gaps, contains, evidence, stages } from "./domain.js";
+import {
+  score,
+  skills,
+  gaps,
+  contains,
+  evidence,
+  accepting,
+  stages,
+} from "./domain.js";
 import { Portfolio, Listing, Manage, Invite, Prep } from "./forms.jsx";
 import { Builder, Document } from "./resume.jsx";
 import "./style.css";
@@ -325,9 +333,11 @@ function Board({ data, navigate, select, j, external, ...rest }) {
                 <small>
                   {apps.some((a) => a.job === i._id) && student
                     ? "Applied"
-                    : i.stage === stages[0]
+                    : accepting(i)
                       ? "By " + date(i.deadline)
-                      : i.stage}
+                      : i.stage === stages[0]
+                        ? "Closed"
+                        : i.stage}
                 </small>
               </div>
             </button>
@@ -404,8 +414,7 @@ function Detail(props) {
             <small>
               {applied.length
                 ? "Applied"
-                : j.stage !== stages[0] ||
-                    Date.parse(j.deadline + "T23:59:59.999+05:30") < Date.now()
+                : !accepting(j)
                   ? "Applications closed"
                   : missing.length
                     ? "Check eligibility below"
