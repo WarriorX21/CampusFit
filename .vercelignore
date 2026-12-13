@@ -1,0 +1,9 @@
+.env*
+.local/
+.data/
+.impeccable/
+node_modules/
+dist/
+*.log
+docs/
+test/

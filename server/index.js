@@ -1,28 +1,29 @@
-import { MongoClient } from "mongodb";
+import { connectApp } from "./runtime.js";
 import { mkdir } from "node:fs/promises";
-import { createApp } from "./app.js";
 
-const { MONGODB_URI, ADMIN_KEY, PORT = 3000 } = process.env;
+const { MONGODB_URI, SESSION_SECRET, PORT = 3000 } = process.env;
+const production = process.env.NODE_ENV === "production";
+const host = production ? "0.0.0.0" : "127.0.0.1";
 let local;
-if (!MONGODB_URI) {
+if (!production && !MONGODB_URI) {
   const { MongoMemoryServer } = await import("mongodb-memory-server-core");
   await mkdir(".data", { recursive: true });
   local = await MongoMemoryServer.create({
     instance: { dbPath: ".data", storageEngine: "wiredTiger" },
   });
 }
-const client = await MongoClient.connect(MONGODB_URI || local.getUri(), {
-  serverSelectionTimeoutMS: 8000,
-});
-const app = await createApp(
-  client.db(ADMIN_KEY ? "campusfit" : "campusfit_demo"),
-  { demo: !ADMIN_KEY, adminKey: ADMIN_KEY },
+const { client, app } = await connectApp(
+  MONGODB_URI || local?.getUri(),
+  SESSION_SECRET,
+  production,
 );
-const server = app.listen(Number(PORT), "127.0.0.1", () =>
-  console.log("CampusFit at http://127.0.0.1:" + PORT),
+const server = app.listen(Number(PORT), host, () =>
+  console.log(
+    `CampusFit listening on ${host}:${PORT} using ${MONGODB_URI ? "configured" : "embedded"} MongoDB`,
+  ),
 );
 async function stop() {
-  server.close();
+  await new Promise((resolve) => server.close(resolve));
   await client.close();
   await local?.stop({ doCleanup: false });
 }

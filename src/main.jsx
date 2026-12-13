@@ -1,15 +1,22 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Layers,
   BriefcaseBusiness,
-  UserRound,
-  Files,
+  BookOpen,
+  Orbit,
+  Triangle,
+  Component,
+  Activity,
+  Building2,
+  X,
+  ArrowLeft,
+  LockKeyhole,
   Search,
   MapPin,
   CalendarDays,
   ChevronDown,
-  ArrowUpRight,
+  ArrowRight,
   Check,
   Plus,
   IndianRupee,
@@ -23,7 +30,14 @@ import {
   accepting,
   stages,
 } from "./domain.js";
-import { Portfolio, Listing, Manage, Invite, Prep } from "./forms.jsx";
+import {
+  Portfolio,
+  Listing,
+  Manage,
+  Auth,
+  Enrollment,
+  Prep,
+} from "./forms.jsx";
 import { Builder, Document } from "./resume.jsx";
 import "./style.css";
 
@@ -38,6 +52,8 @@ async function api(path, body) {
         }
       : {},
   );
+  if (!response.headers.get("content-type")?.includes("application/json"))
+    throw Error("The server didn't respond. Try again.");
   const result = await response.json();
   if (!response.ok) throw new Error(result.error);
   return result;
@@ -45,21 +61,47 @@ async function api(path, body) {
 const roles = {
   student: "Student",
   staff: "Placement cell",
-  company: "Company",
 };
 function App() {
   const [data, set] = useState({}),
     [page, go] = useState("Opportunities"),
     [selected, select] = useState(""),
     [message, say] = useState(""),
+    [busy, setBusy] = useState(false),
     [menu, toggle] = useState(false),
     [external, setExternal] = useState();
+  const account = useRef(null);
+  useEffect(() => {
+    if (!menu) return;
+    function close(e) {
+      if (e.key === "Escape") {
+        toggle(false);
+        account.current?.querySelector("button")?.focus();
+      }
+      if (e.type === "pointerdown" && !account.current?.contains(e.target))
+        toggle(false);
+    }
+    document.addEventListener("keydown", close);
+    document.addEventListener("pointerdown", close);
+    return () => {
+      document.removeEventListener("keydown", close);
+      document.removeEventListener("pointerdown", close);
+    };
+  }, [menu]);
   async function run(task) {
+    if (busy) return;
+    setBusy(true);
     say("");
     try {
       await task();
     } catch (e) {
-      say(e.message);
+      say(
+        e.message === "Failed to fetch"
+          ? "Connection lost. Check your network and try again."
+          : e.message,
+      );
+    } finally {
+      setBusy(false);
     }
   }
   async function refresh() {
@@ -71,7 +113,7 @@ function App() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [page]);
-  const { role, profile, jobs = [], apps = [], notes = [] } = data;
+  const { role, profile, jobs = [], apps = [] } = data;
   const student = role === "student";
   function navigate(page) {
     go(page);
@@ -87,64 +129,68 @@ function App() {
       return result;
     });
   }
-  const login = (key) => {
+  const login = (credentials) => {
     select("");
     setExternal(null);
-    save("login", { key }, "", "Opportunities");
+    save("login", credentials, "", "Opportunities");
   };
   const j =
     selected === "external"
       ? external
       : jobs.find((i) => i._id === selected) || jobs[0];
   const tabs = student
-    ? [
-        [BriefcaseBusiness, "Opportunities"],
-        [UserRound, "Portfolio"],
-        [Files, "Applications"],
-      ]
-    : [
-        [BriefcaseBusiness, "Opportunities"],
-        [Plus, "Post role"],
-        ...(role === "staff" ? [[UserRound, "Invite"]] : []),
-      ];
+    ? profile
+      ? ["Opportunities", "Portfolio", "Applications", "Enrollment"]
+      : ["Portfolio"]
+    : ["Opportunities", "Post role", "Enrollment"];
   const props = { data, save, api, run, say, navigate, j, profile, select };
   return (
     <>
       <header>
         <div className="bar">
           <button className="brand" onClick={() => navigate("Opportunities")}>
-            <i>
-              <Layers />
-            </i>
+            <BookOpen />
             CampusFit
           </button>
           {role && (
             <>
-              <nav>
-                {tabs.map(([Icon, title]) => (
+              <nav aria-label="Main">
+                {tabs.map((title) => (
                   <button
                     key={title}
-                    className={page === title ? "active" : ""}
+                    aria-current={
+                      (student && !profile ? "Portfolio" : page) === title
+                        ? "page"
+                        : undefined
+                    }
                     onClick={() => navigate(title)}
                   >
-                    <Icon />
                     {title}
                   </button>
                 ))}
               </nav>
-              <div className="account">
-                <button onClick={() => toggle(!menu)} aria-expanded={menu}>
+              <div className="account" ref={account}>
+                <button
+                  aria-label={"Account · " + (profile?.name || data.name)}
+                  onClick={() => toggle(!menu)}
+                  aria-expanded={menu}
+                >
                   <b>
                     {(profile?.name || data.name)
                       .split(" ")
                       .map((n) => n[0])
-                      .slice(0, 2)}
+                      .slice(0, 2)
+                      .join("")
+                      .toUpperCase()}
                   </b>
                   <span>
                     {profile?.name || data.name}
                     <small>
-                      {roles[role]}
-                      {data.demo ? " · Demo" : ""}
+                      {data.name === roles[role]
+                        ? data.demo
+                          ? "Demo"
+                          : "Staff"
+                        : roles[role] + (data.demo ? " · Demo" : "")}
                     </small>
                   </span>
                   <ChevronDown />
@@ -153,12 +199,12 @@ function App() {
                   <aside className="panel">
                     {data.demo &&
                       Object.entries(roles).map(([k, v]) => (
-                        <button key={k} onClick={() => login(k)}>
+                        <button key={k} onClick={() => login({ demoRole: k })}>
                           {v} demo
                         </button>
                       ))}
                     <button onClick={() => save("logout", {}, "", "Login")}>
-                      {data.demo ? "Use access key" : "Sign out"}
+                      Sign out
                     </button>
                   </aside>
                 )}
@@ -169,31 +215,30 @@ function App() {
       </header>
       <main>
         {message && (
-          <button role="alert" className="alert" onClick={() => say("")}>
-            {message} ×
-          </button>
+          <div className="alert" role="alert">
+            {message}
+            <button aria-label="Dismiss" onClick={() => say("")}>
+              <X />
+            </button>
+          </div>
+        )}
+        {busy && (
+          <div className="loading" role="status">
+            Working…
+          </div>
         )}
         {data.demo === undefined ? (
-          <p>Connecting to campus…</p>
+          busy ? (
+            <p>Connecting to campus…</p>
+          ) : (
+            <button onClick={() => run(refresh)}>Retry connection</button>
+          )
         ) : !role || page === "Login" ? (
-          <form
-            className="panel narrow"
-            onSubmit={(e) => {
-              e.preventDefault();
-              login(e.target.key.value);
-            }}
-          >
-            <h2>Campus access</h2>
-            <label>
-              Access key
-              <input name="key" type="password" required />
-            </label>
-            <button className="primary">Sign in</button>
-          </form>
+          <Auth {...props} login={login} busy={busy} />
         ) : page === "Portfolio" || (student && !profile) ? (
           <Portfolio {...props} />
-        ) : page === "Invite" ? (
-          <Invite {...props} />
+        ) : page === "Enrollment" ? (
+          <Enrollment {...props} />
         ) : page === "Post role" || page === "External JD" ? (
           <Listing
             {...props}
@@ -207,41 +252,58 @@ function App() {
         ) : page === "Builder" && j ? (
           <Builder {...props} />
         ) : page === "Applications" ? (
-          <>
+          <section className="applications">
             <h1>Applications</h1>
             {!apps.length && (
-              <p>
-                No applications yet. Build a resume from an opportunity to
-                apply.
-              </p>
+              <>
+                <p>
+                  You haven’t applied yet. Pick a role and build your resume to
+                  get started.
+                </p>
+                <button
+                  className="primary"
+                  onClick={() => navigate("Opportunities")}
+                >
+                  Browse roles <ArrowRight />
+                </button>
+              </>
             )}
             {apps.map((a) => {
               const job = jobs.find((j) => j._id === a.job);
               return (
-                <details className="panel" key={a._id}>
+                <details key={a._id}>
                   <summary>
-                    {job?.company} · {job?.title} — {job?.stage} · Applied{" "}
-                    {new Date(a.date).toLocaleDateString()}
+                    <span>
+                      <strong>{job?.title}</strong> · {job?.company}
+                    </span>
+                    <span>{job?.stage}</span>
+                    <span>
+                      Applied{" "}
+                      {new Date(a.date).toLocaleDateString("en-IN", {
+                        dateStyle: "medium",
+                      })}
+                    </span>
                   </summary>
                   <Document p={a.resume} />
                 </details>
               );
             })}
-          </>
+          </section>
         ) : (
-          <Board {...props} external={external} key={role} />
+          <Board {...props} key={role} />
         )}
       </main>
     </>
   );
 }
 function Mark({ name }) {
-  const n = ["Orbit", "Layers", "Vertex", "Forma", "Pulse"].indexOf(name);
-  return (
-    <i className={"mark m" + n}>{["◒", "◈", "▲", "✳", "∿"][n] || name[0]}</i>
-  );
+  const Icon =
+    [Orbit, Layers, Triangle, Component, Activity][
+      ["Orbit", "Layers", "Vertex", "Forma", "Pulse"].indexOf(name)
+    ] || Building2;
+  return <Icon className="mark" aria-hidden="true" />;
 }
-function Board({ data, navigate, select, j, external, ...rest }) {
+function Board({ data, navigate, select, j, ...rest }) {
   const { role, jobs, profile, apps } = data;
   const student = role === "student";
   const [q, search] = useState(""),
@@ -251,42 +313,39 @@ function Board({ data, navigate, select, j, external, ...rest }) {
       [i.company, i.title, i.location, ...i.required, ...i.preferred]
         .join(" ")
         .toLowerCase()
-        .includes(q.toLowerCase()) &&
+        .includes(q.trim().toLowerCase()) &&
       (filter === "All roles" ||
         (filter === "Eligible" ? !gaps(profile, i).length : i.type === filter)),
   );
   const current = list.find((i) => i._id === j?._id) || list[0];
   const choose = (id) => {
     select(id);
-    if (innerWidth < 850)
-      document.getElementById("detail")?.scrollIntoView({ behavior: "smooth" });
+    if (innerWidth <= 850)
+      requestAnimationFrame(() => {
+        const detail = document.getElementById("detail");
+        detail.focus({ preventScroll: true });
+        detail.scrollIntoView();
+      });
   };
   return (
     <>
-      <section className="hero">
-        <div>
-          <small>PLACEMENT SEASON · {profile?.year || "CAMPUS"}</small>
-          <h1>Opportunities</h1>
-          <p>
-            {student
-              ? "Find your fit, prepare for interviews and tailor your resume."
-              : "Manage campus listings and review applications."}
-          </p>
-        </div>
+      <section className="page-title">
+        <h1>Opportunities</h1>
+        {profile && <span>Class of {profile.year}</span>}
         <button onClick={() => navigate(student ? "External JD" : "Post role")}>
           <Plus />
           {student ? "Match external JD" : "Post role"}
         </button>
       </section>
       <div className="board">
-        <section>
+        <section className="results" id="results" aria-label="Job listings">
           <div className="filters">
             <label>
               <Search />
               <input
                 type="search"
                 aria-label="Search jobs"
-                placeholder="Search roles, skills…"
+                placeholder="Search roles or skills"
                 value={q}
                 onChange={(e) => search(e.target.value)}
               />
@@ -304,13 +363,14 @@ function Board({ data, navigate, select, j, external, ...rest }) {
               ))}
             </select>
           </div>
-          <div className="count">
+          <div className="count" aria-live="polite">
             {list.length} {list.length === 1 ? "opportunity" : "opportunities"}
           </div>
           {list.map((i) => (
             <button
               key={i._id}
-              className={"card panel " + (current === i ? "chosen" : "")}
+              className="card"
+              aria-pressed={current === i}
               onClick={() => choose(i._id)}
             >
               <div className="row">
@@ -343,9 +403,28 @@ function Board({ data, navigate, select, j, external, ...rest }) {
             </button>
           ))}
         </section>
-        <section id="detail" className="panel detail">
+        <section
+          id="detail"
+          className="detail"
+          tabIndex={-1}
+          aria-label="Role details"
+        >
           {!current ? (
-            <p>No opportunities match. Try a different search or filter.</p>
+            jobs.length ? (
+              <>
+                <h2>No matching roles</h2>
+                <p>Try another search or choose a different filter.</p>
+              </>
+            ) : (
+              <>
+                <h2>No roles yet</h2>
+                <p>
+                  {student
+                    ? "Published opportunities will appear here. You can still match an external JD."
+                    : "Post a role to start reviewing applications."}
+                </p>
+              </>
+            )
           ) : (
             <Detail
               {...rest}
@@ -379,12 +458,16 @@ function Detail(props) {
   const applied = data.apps.filter((a) => a.job === j._id);
   return (
     <>
-      <div className="row lead">
-        <Mark name={j.company} />
-        <div>
-          <span>{j.company}</span>
-          <h2>{j.title}</h2>
-        </div>
+      <a className="back" href="#results">
+        <ArrowLeft />
+        All roles
+      </a>
+      <div className="lead">
+        <h2>{j.title}</h2>
+        <span>
+          <Mark name={j.company} />
+          {j.company}
+        </span>
       </div>
       <div className="meta">
         <span>
@@ -406,36 +489,38 @@ function Detail(props) {
       </div>
       {student && (
         <div className="fit">
-          <div className="ring" style={{ "--percent": score(p, j) + "%" }}>
-            <b>{score(p, j)}%</b>
-          </div>
           <div>
-            <strong>Portfolio match</strong>
+            <strong>{score(p, j)}% portfolio match</strong>
             <small>
               {applied.length
                 ? "Applied"
                 : !accepting(j)
                   ? "Applications closed"
                   : missing.length
-                    ? "Check eligibility below"
-                    : "Eligible to apply"}{" "}
-              · Private to you
+                    ? "Check eligibility"
+                    : data.seasons.some((s) => s.year === j.year && s.enrolled)
+                      ? "Eligible to apply"
+                      : "Enrollment required"}
+              <span>
+                <LockKeyhole />
+                Private to you
+              </span>
             </small>
           </div>
           <button className="primary" onClick={build}>
             {applied.length ? "Build again" : "Build resume"}
-            <ArrowUpRight />
+            <ArrowRight />
           </button>
         </div>
       )}
-      <nav>
+      <nav aria-label="Role information">
         {[
           "Overview",
           "Preparation",
           ...(student ? ["My match"] : ["Applications"]),
         ].map((t) => (
           <button
-            className={tab === t ? "active" : ""}
+            aria-current={tab === t ? "page" : undefined}
             key={t}
             onClick={() => set(t)}
           >
@@ -486,11 +571,14 @@ function Detail(props) {
             supporting link. Required skills carry 80% when preferences exist.
           </p>
           {[...j.required, ...j.preferred].map((t) => (
-            <p key={t}>
-              {t} · {evidence(p, t)}/100 —{" "}
-              {p.items.find((i) => contains(i.tags, t))?.title ||
-                "No supporting work"}
-            </p>
+            <div className="evidence" key={t}>
+              <strong>{t}</strong>
+              <span>
+                {p.items.find((i) => contains(i.tags, t))?.title ||
+                  "No supporting work"}
+              </span>
+              <b>{evidence(p, t)}/100</b>
+            </div>
           ))}
         </>
       ) : (

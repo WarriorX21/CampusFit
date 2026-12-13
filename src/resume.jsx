@@ -1,6 +1,8 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
+import { ArrowLeft, Printer, Check } from "lucide-react";
 import {
   draft,
+  projectGroups,
   skills,
   score,
   gaps,
@@ -70,11 +72,13 @@ export function Builder({ j, profile: p, navigate, save, data }) {
     : usage > 100
       ? "Remove content to fit one page"
       : null;
+  const enrolled = data.seasons.some((s) => s.year === j.year && s.enrolled);
   const blocked = data.apps.some((a) => a.job === j._id)
     ? "Already applied"
     : !accepting(j)
       ? "Applications closed"
-      : gaps(p, j).join(" · ");
+      : gaps(p, j).join(" · ") ||
+        (!enrolled ? "Enrollment required for " + j.year : "");
   function toggle(k, x) {
     set({
       ...r,
@@ -83,17 +87,28 @@ export function Builder({ j, profile: p, navigate, save, data }) {
   }
   return (
     <>
-      <button onClick={() => navigate("Opportunities")}>← Opportunities</button>
-      <h1>
-        {j.title} · {j.company}
-      </h1>
+      <button className="return" onClick={() => navigate("Opportunities")}>
+        <ArrowLeft /> Opportunities
+      </button>
+      <div className="page-title">
+        <h1>{j.title}</h1>
+        <span>{j.company}</span>
+      </div>
       <div className="builder">
-        <section className="panel controls">
-          <strong>
-            Portfolio {score(p, j)}% · Resume {score(r, j)}%
-          </strong>
-          <p>Page capacity · {usage}%</p>
-          <progress value={usage} max="100" />
+        <section className="controls">
+          <h2>Resume settings</h2>
+          <div className="metrics">
+            <span>
+              Portfolio match <b>{score(p, j)}%</b>
+            </span>
+            <span>
+              Resume match <b>{score(r, j)}%</b>
+            </span>
+            <span>
+              Page capacity <b>{usage}%</b>
+            </span>
+          </div>
+          <progress aria-label="Page capacity" value={usage} max="100" />
           {issue && <p className="warn">{issue}</p>}
           <label>
             Layout
@@ -107,7 +122,7 @@ export function Builder({ j, profile: p, navigate, save, data }) {
           </label>
           <div className="actions">
             <button disabled={!!issue} onClick={() => window.print()}>
-              Print / PDF
+              <Printer /> Print / PDF
             </button>
             {!external && (
               <button
@@ -127,32 +142,57 @@ export function Builder({ j, profile: p, navigate, save, data }) {
             )}
           </div>
           {!external && blocked && <p>{blocked}</p>}
+          {!external && !enrolled && (
+            <button onClick={() => navigate("Enrollment")}>
+              View enrollment
+            </button>
+          )}
           <h3>Technical skills</h3>
-          <div className="actions">
+          <div className="actions skill-picker">
             {skills(p).map((s) => (
               <button
                 key={s}
                 aria-pressed={contains(r.skills, s)}
                 onClick={() => toggle("skills", s)}
               >
+                {contains(r.skills, s) && <Check />}
                 {s}
               </button>
             ))}
           </div>
           <h3>Accomplishments</h3>
-          {p.items.map((i, k) => (
-            <label className="choice" key={k}>
-              <input
-                type="checkbox"
-                checked={r.items.includes(i)}
-                onChange={() => toggle("items", i)}
-              />
-              <span>
-                <strong>{i.title}</strong>
-                <p>{i.text}</p>
-              </span>
-            </label>
-          ))}
+          {projectGroups(p.items).map((group, k) => {
+            const project = group[0].section === "Project";
+            const choices = group.map((i, n) => (
+              <label className="choice" key={n}>
+                <input
+                  type="checkbox"
+                  checked={r.items.includes(i)}
+                  onChange={() => toggle("items", i)}
+                />
+                <span>
+                  {!project && <strong>{i.title}</strong>}
+                  <p>
+                    {i.text} {i.outcome}
+                  </p>
+                </span>
+              </label>
+            ));
+            return project ? (
+              <details key={k} className="project">
+                <summary>
+                  {group[0].title}{" "}
+                  <small>
+                    {group.filter((i) => r.items.includes(i)).length} of{" "}
+                    {group.length} selected
+                  </small>
+                </summary>
+                {choices}
+              </details>
+            ) : (
+              <React.Fragment key={k}>{choices}</React.Fragment>
+            );
+          })}
           <button onClick={() => navigate("Portfolio")}>Edit portfolio</button>
         </section>
         <Document p={r} inner={ref} />

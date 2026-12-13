@@ -1,5 +1,13 @@
+import { importResume, missingFields } from "./importResume.js";
 import React, { useState } from "react";
-import { sections, split, stages, suggestions, unique } from "./domain.js";
+import {
+  sections,
+  split,
+  stages,
+  suggestions,
+  unique,
+  contains,
+} from "./domain.js";
 
 function Field({
   label,
@@ -12,6 +20,7 @@ function Field({
   locked = false,
 }) {
   const props = {
+    name,
     value: obj[name] ?? "",
     required: !optional,
     disabled: locked,
@@ -72,8 +81,7 @@ export function Portfolio({ profile, save, run, say, data }) {
       : {
           name: data.name,
           email: data.email,
-          year: 2027,
-          backlogs: 0,
+
           items: [],
           skills: "",
         },
@@ -81,7 +89,7 @@ export function Portfolio({ profile, save, run, say, data }) {
   const [repo, url] = useState(""),
     [raw, show] = useState("");
   function add(i) {
-    set({ ...p, items: [...p.items, i] });
+    set((current) => ({ ...current, items: [...current.items, i] }));
   }
   async function github() {
     const match = repo
@@ -119,27 +127,27 @@ export function Portfolio({ profile, save, run, say, data }) {
         await import("pdfjs-dist/build/pdf.worker.min.mjs?url")
       ).default;
       const task = pdf.getDocument({ data: await file.arrayBuffer() });
-      const doc = await task.promise;
-      text = "";
-      for (let n = 1; n <= Math.min(doc.numPages, 5); n++) {
-        const page = await doc.getPage(n);
-        text +=
-          (await page.getTextContent()).items.map((i) => i.str).join(" ") +
-          "\n";
+      try {
+        const doc = await task.promise;
+        text = "";
+        for (let n = 1; n <= Math.min(doc.numPages, 5); n++) {
+          const page = await doc.getPage(n);
+          text +=
+            (await page.getTextContent()).items
+              .map((i) => (i.str || "") + (i.hasEOL ? "\n" : " "))
+              .join("") + "\n";
+        }
+      } finally {
+        await task.destroy();
       }
-      await task.destroy();
     } else text = await file.text();
     if (!text.trim()) throw Error("No readable text found");
     show(text);
-    set({
-      ...p,
-      email: p.email || text.match(/[\w.+-]+@[\w.-]+\.[a-z]+/i)?.[0],
-      skills: unique([...split(p.skills), ...suggestions(text)]).join(", "),
-    });
+    set((current) => importResume(text, current));
   }
   return (
     <form
-      className="panel narrow"
+      className="narrow portfolio"
       onSubmit={(e) => {
         e.preventDefault();
         save(
@@ -159,7 +167,7 @@ export function Portfolio({ profile, save, run, say, data }) {
         Save your experience once. Each accomplishment can be selected
         independently.
       </p>
-      <label>
+      <label className="import">
         Import resume · PDF or text
         <input
           type="file"
@@ -168,15 +176,25 @@ export function Portfolio({ profile, save, run, say, data }) {
         />
       </label>
       {raw && (
-        <label>
-          Review detected skills and email. Copy relevant details below.
-          <textarea readOnly value={raw} />
-        </label>
+        <>
+          <p role="status">
+            Resume imported. Review the details and accomplishments before
+            saving. Existing values were kept.
+          </p>
+          {missingFields(p).length > 0 && (
+            <p className="warn">Still needed — {missingFields(p).join(", ")}</p>
+          )}
+          <details>
+            <summary>View extracted resume text</summary>
+            <textarea aria-label="Extracted resume text" readOnly value={raw} />
+          </details>
+        </>
       )}
+      <h2>Personal details</h2>
       <div className="grid">
         {fields(p, set, [
           ["name", "Name"],
-          ["email", "College email", "email"],
+          ["email", "Email", "email", false, null, !!data.email],
           ["college", "College"],
           ["branch", "Branch"],
           ["year", "Graduation year", "number"],
@@ -188,6 +206,10 @@ export function Portfolio({ profile, save, run, say, data }) {
         ["skills", "Technical skills (comma separated)", "area", true],
       ])}
       <h2>Accomplishments</h2>
+      <p>
+        Use the same title for related bullets. Each can appear on its own in a
+        resume.
+      </p>
       <div className="row">
         <input
           aria-label="Public GitHub repository"
@@ -226,7 +248,7 @@ export function Portfolio({ profile, save, run, say, data }) {
           </button>
         </details>
       ))}
-      <div className="actions">
+      <div className="actions form-end">
         <button type="button" onClick={() => add({ ...blank })}>
           + Add accomplishment
         </button>
@@ -237,7 +259,7 @@ export function Portfolio({ profile, save, run, say, data }) {
 }
 export function Listing({ data, external, preview, save, say }) {
   const [j, set] = useState({
-    company: data.role === "company" ? data.name : "",
+    company: "",
     type: "Full-time",
     year: 2027,
     cgpa: 0,
@@ -255,23 +277,22 @@ export function Listing({ data, external, preview, save, say }) {
       branches: split(j.branches),
     };
     if (!job.required.length) return say("Add at least one required skill");
+    if (job.required.some((t) => contains(job.preferred, t)))
+      return say("Keep required skills separate from preferred skills.");
     if (external) preview(job);
-    else
-      save(
-        "jobs",
-        job,
-        data.role === "staff"
-          ? "Role published"
-          : "Sent to placement cell for approval",
-        "Opportunities",
-      );
+    else save("jobs", job, "Role published", "Opportunities");
   }
   return (
-    <form className="panel narrow" onSubmit={submit}>
+    <form className="narrow" onSubmit={submit}>
       <h1>{external ? "Match external JD" : "Post a role"}</h1>
+      <p>
+        {external
+          ? "Paste a job description to tailor a private resume. This role won’t appear on the campus board."
+          : "Published roles appear on the student board immediately."}
+      </p>
       <div className="grid">
         {fields(j, set, [
-          ["company", "Company", "text", false, null, data.role === "company"],
+          ["company", "Company"],
           ["title", "Job title"],
           ...(external
             ? []
@@ -286,52 +307,55 @@ export function Listing({ data, external, preview, save, say }) {
                   ["Full-time", "Internship", "Internship + PPO"],
                 ],
                 ["deadline", "Apply by (IST)", "date"],
-                ["cgpa", "Minimum CGPA", "number"],
-                [
-                  "branches",
-                  "Branches (comma separated, blank for all)",
-                  "text",
-                  true,
-                ],
-                ["year", "Graduation year", "number"],
-                ["backlogs", "Allowed backlogs", "number"],
               ]),
         ])}
       </div>
+      {!external && (
+        <>
+          <h2>Eligibility</h2>
+          <div className="grid">
+            {fields(j, set, [
+              ["cgpa", "Minimum CGPA", "number"],
+              ["branches", "Branches (blank for all)", "text", true],
+              ["year", "Graduation year", "number"],
+              ["backlogs", "Allowed backlogs", "number"],
+            ])}
+          </div>
+        </>
+      )}
+      <h2>Role requirements</h2>
       {fields(j, set, [["description", "Paste job description", "area"]])}
       <div className="actions">
-        {suggestions(j.description || "", data.profile?.skills).map((t) => (
-          <button
-            type="button"
-            key={t}
-            onClick={() =>
-              set({
-                ...j,
-                required: unique([...split(j.required), t]).join(", "),
-              })
-            }
-          >
-            + {t}
-          </button>
-        ))}
+        {suggestions(j.description || "", data.profile?.skills)
+          .filter((t) => !contains(split(j.required + "," + j.preferred), t))
+          .map((t) => (
+            <button
+              type="button"
+              key={t}
+              onClick={() =>
+                set({
+                  ...j,
+                  required: unique([...split(j.required), t]).join(", "),
+                })
+              }
+            >
+              + {t}
+            </button>
+          ))}
       </div>
       {fields(j, set, [
         ["required", "Required skills (comma separated)"],
         ["preferred", "Preferred skills (comma separated)", "text", true],
       ])}
-      <button className="primary">
-        {external
-          ? "Tailor resume"
-          : data.role === "staff"
-            ? "Publish role"
-            : "Request approval"}
+      <button className="primary form-end">
+        {external ? "Tailor resume" : "Publish role"}
       </button>
     </form>
   );
 }
 export function Manage({ j, save }) {
   const [v, set] = useState(j);
-  const [exception, edit] = useState({});
+
   return (
     <>
       <form
@@ -351,30 +375,6 @@ export function Manage({ j, save }) {
           {j.published ? "Save changes" : "Approve and publish"}
         </button>
       </form>
-      <details>
-        <summary>Eligibility exceptions</summary>
-        {j.exceptions?.map((e, k) => (
-          <p key={k}>
-            {e.email} · {e.reason}
-          </p>
-        ))}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            save(
-              "jobs/" + j._id + "/exception",
-              exception,
-              "Eligibility exception recorded",
-            );
-          }}
-        >
-          {fields(exception, edit, [
-            ["email", "Invited student email", "email"],
-            ["reason", "Company authorization and reason"],
-          ])}
-          <button>Grant exception</button>
-        </form>
-      </details>
     </>
   );
 }
@@ -399,6 +399,9 @@ export function Prep({ data, j, save }) {
           </details>
         ))}
       <h3>Interview experiences</h3>
+      {!data.notes.some((n) => ids.includes(n.job)) && (
+        <p>No experiences shared yet.</p>
+      )}
       {data.notes
         .filter((n) => ids.includes(n.job))
         .map((n) => (
@@ -435,32 +438,162 @@ export function Prep({ data, j, save }) {
     </>
   );
 }
-export function Invite({ api, run }) {
-  const [v, set] = useState({ role: "student" }),
-    [key, show] = useState("");
+
+export function Auth({ data, login, run, api, say, busy }) {
+  const [role, choose] = useState("student"),
+    [register, mode] = useState(false);
   return (
-    <form
-      className="panel narrow"
-      onSubmit={(e) => {
-        e.preventDefault();
-        run(async () => show((await api("invite", v)).key));
-      }}
-    >
-      <h1>Invite to campus</h1>
-      {fields(v, set, [
-        ["role", "Account", "text", false, ["student", "company"]],
-        ["name", "Student or company name"],
-        ["email", "Verified email", "email"],
-      ])}
-      <button className="primary">Create access key</button>
-      {key && (
+    <section className="narrow compact">
+      <h1>{register ? "Create account" : "Sign in"}</h1>
+      <nav aria-label="Account type">
+        {["student", "staff"].map((r) => (
+          <button
+            key={r}
+            aria-current={role === r ? "page" : undefined}
+            onClick={() => {
+              choose(r);
+              mode(false);
+              say("");
+            }}
+          >
+            {r === "student" ? "Student" : "Staff"}
+          </button>
+        ))}
+      </nav>
+      <form
+        key={role + register}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const body = {
+            role,
+            ...Object.fromEntries(new FormData(e.currentTarget)),
+          };
+          if (!register) return login(body);
+          run(async () => {
+            const result = await api("register", body);
+            mode(false);
+            say(
+              result.pending
+                ? "Registration saved. Campus staff approval is required before sign-in."
+                : "Account created. Sign in with your email and password.",
+            );
+          });
+        }}
+      >
+        {register && (
+          <label>
+            Full name
+            <input required name="name" autoComplete="name" maxLength={120} />
+          </label>
+        )}
+        <label>
+          {role === "staff" ? "Campus email" : "Email"}
+          <input required type="email" name="email" autoComplete="username" />
+        </label>
+        <label>
+          Password
+          <input
+            required
+            type="password"
+            name="password"
+            autoComplete={register ? "new-password" : "current-password"}
+            minLength={10}
+            maxLength={128}
+          />
+        </label>
+        {register && <p>Use at least 10 characters.</p>}
+        <button disabled={busy} className="primary">
+          {register ? "Register" : "Sign in"}
+        </button>
+      </form>
+
+      <button
+        className="return"
+        onClick={() => {
+          mode(!register);
+          say("");
+        }}
+      >
+        {register ? "Already registered? Sign in" : "Create account"}
+      </button>
+      {data.demo && (
+        <details>
+          <summary>Try a demo account</summary>
+          <div className="actions">
+            {["student", "staff"].map((demoRole) => (
+              <button key={demoRole} onClick={() => login({ demoRole })}>
+                {demoRole} demo
+              </button>
+            ))}
+          </div>
+        </details>
+      )}
+    </section>
+  );
+}
+export function Enrollment({ data, save }) {
+  const staff = data.role === "staff";
+  const [v, set] = useState({
+    year: new Date().getFullYear() + 1,
+    name: "Campus placements",
+  });
+  const seasons = data.seasons.filter(
+    (s) => staff || s.year === data.profile.year,
+  );
+  return (
+    <section className="narrow">
+      <h1>Campus placement enrollment</h1>
+      {staff ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            save("seasons", v, "Enrollment opened");
+          }}
+        >
+          <div className="grid">
+            {fields(v, set, [
+              ["name", "Season name"],
+              ["year", "Graduation year", "number"],
+            ])}
+          </div>
+          <button className="primary">Create enrollment</button>
+        </form>
+      ) : (
         <p>
-          Share privately with the verified recipient. This key grants account
-          access.
-          <br />
-          <code>{key}</code>
+          Enroll to apply for campus roles. You can still explore roles and
+          build resumes without enrolling.
         </p>
       )}
-    </form>
+      {!seasons.length && (
+        <p className="block">
+          {staff
+            ? "No seasons open yet."
+            : "Enrollment is not open for the class of " +
+              data.profile.year +
+              " yet."}
+        </p>
+      )}
+      {seasons.map((s) => (
+        <div key={s.year} className="block">
+          <h2>
+            {s.name} · {s.year}
+          </h2>
+          {staff ? (
+            <p>{s.count} enrolled</p>
+          ) : s.enrolled ? (
+            <strong>Enrolled</strong>
+          ) : (
+            <button
+              className="primary"
+              onClick={() =>
+                save("enroll", { year: s.year }, "Enrolled for " + s.year)
+              }
+            >
+              Enroll now
+            </button>
+          )}
+        </div>
+      ))}
+    </section>
   );
 }

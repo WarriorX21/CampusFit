@@ -24,7 +24,6 @@ export const contains = (a, s) => a.some((x) => key(x) === key(s));
 export const skills = (p) =>
   unique([...p.skills, ...p.items.flatMap((i) => i.tags)]);
 export function gaps(p, j) {
-  if (j.exempt) return [];
   return [
     p.cgpa < j.cgpa && "Minimum CGPA " + j.cgpa,
     j.branches.length &&
@@ -88,4 +87,13 @@ export function suggestions(text, extra = []) {
       ",",
     ),
   ]).filter((s) => words.includes(key(s)));
+}
+export function projectGroups(items) {
+  const groups = new Map();
+  for (const item of items) {
+    const id = item.section === "Project" ? key(item.title) : item;
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(item);
+  }
+  return [...groups.values()];
 }

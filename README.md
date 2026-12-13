@@ -4,6 +4,22 @@ CampusFit helps students decide what to prepare and what to put on a one-page re
 
 ![Student opportunity board](docs/opportunities.png)
 
+## Deploy to Vercel
+
+The Vite build serves the React frontend from `dist`. The rewrites in `vercel.json` send `/api/*` and `/health` to the Express function in `api/entry.js`. The function reuses its MongoDB connection pool across warm requests. Docker and a separate backend host are unnecessary for this deployment.
+
+1. Provision a hosted MongoDB instance such as Atlas. Create a database user with read/write access to **campusfit**, including collection and index creation. Configure network access for the deployment. The application explicitly selects `campusfit` regardless of the URI database path. Localhost and Docker Desktop addresses cannot reach your laptop from Vercel.
+2. For local preparation, copy `.env.example` to `.env.vercel.local` if it does not already exist. Set `MONGODB_URI` to the complete driver connection string, escaping special characters in the credentials. Set `SESSION_SECRET` to a stable random value, for example the output of `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. This file is ignored by Git and Vercel. Never use a `VITE_` prefix for either value.
+3. Commit the project files and push to GitHub. Import the repository in Vercel, selecting the repository root, Vite and Node.js 24.x. The build command and output are configured in `vercel.json`. Alternatively deploy from the root with the Vercel CLI.
+4. In the Vercel project's Environment Variables settings, add **MONGODB_URI** and **SESSION_SECRET** separately to Production. Use separate credentials and a separate cluster for previews if needed. Deploy after adding or changing variables. Set rate limits on registration and login before opening public access.
+5. Verify `/health` returns `{"ok":true}` and signed-out `/api/state` returns `{"demo":false}`. Register a staff account and independently verify that person's identity. From a trusted machine configured with the same hosted MongoDB URI and database network access, run the following with the verified email.
+
+```sh
+node --env-file=.env.vercel.local server/approve.js officer@campus.example.edu
+```
+
+Sign in as staff, create a season and publish a role. Check student registration and enrollment with synthetic data before sharing the URL. No local demo records or staff accounts are copied to the hosted database.
+
 ## Run locally
 
 Use Node.js 24.5 or newer, npm and a modern browser. From the project root run
@@ -19,26 +35,56 @@ Without configuration, the server launches a real MongoDB process on loopback th
 
 Optional settings in a local `.env` file
 
-| Variable    | Effect                                                                                                |
-| ----------- | ----------------------------------------------------------------------------------------------------- |
-| MONGODB_URI | Use an existing MongoDB instance, e.g. `mongodb://127.0.0.1:27017`. The app selects its own database. |
-| PORT        | Change the HTTP port from 3000                                                                        |
-| ADMIN_KEY   | Set a random secret of 32–120 characters for invite-only mode. Sign in with it as placement staff.    |
+| Variable       | Effect                                                                                                |
+| -------------- | ----------------------------------------------------------------------------------------------------- |
+| MONGODB_URI    | Use an existing MongoDB instance, e.g. `mongodb://127.0.0.1:27017`. The app selects its own database. |
+| PORT           | Change the HTTP port from 3000                                                                        |
+| SESSION_SECRET | Set a random 32–120 character session signing secret to use private mode.                             |
 
-Demo mode uses `campusfit_demo` and opens with a fictional student. Anyone with access can switch roles. **Use synthetic data only.** Invite-only mode uses a separate `campusfit` database without sample accounts. Staff manually verify recipients and share generated access keys privately. These keys are reusable passwords. Only their hashes are stored. Restarting invalidates sessions. Never commit keys, connection strings or local data.
+Demo mode uses `campusfit_demo`. Choose **Try a demo account** for existing sample data or register a new account. Anyone with demo access can switch roles. **Use synthetic data only.** Private mode uses a separate `campusfit` database and has no demo shortcuts. Sessions last up to 24 hours. Keep the session secret private and stable across restarts.
+
+## Accounts and enrollment
+
+Students can register with a personal email. Staff use a campus address ending in .edu, .ac.xx or .edu.xx, including muj.manipal.edu. Passwords require 10–128 characters and use salted scrypt hashes. Old access keys are disabled. Previously issued key accounts are not automatically linked to new registrations.
+
+Staff registration is immediate in demo mode. In private mode, the operator must independently verify the registration and staff role with the campus before approving it. A domain suffix alone cannot establish ownership. For the running Docker container, replace the sample address with the verified email.
+
+```sh
+docker exec campusfit-release node server/approve.js officer@campus.example.edu
+```
+
+Staff open **Enrollment** and create one placement season per graduation year. Students save their profile and opt in under **Enrollment**. Applications require both enrollment and eligibility. Neither is required to browse roles or build a resume.
+
+## Run the private Docker build
+
+The image runs the compiled React app and Express as a non-root user. Production requires both a MongoDB connection and a session signing secret. The container starts with no sample accounts or listings on a fresh database. A health check at `GET /health` pings MongoDB.
+
+For Docker Desktop with MongoDB already listening on the host at port 27017, run the following from the project root. The first command creates an ignored file with a random signing secret. It refuses to overwrite an existing secret. Skip it if `.local/docker.env` already exists.
+
+```sh
+node -e "const fs=require('node:fs');fs.mkdirSync('.local',{recursive:true});fs.writeFileSync('.local/docker.env','MONGODB_URI=mongodb://host.docker.internal:27017\nSESSION_SECRET='+require('node:crypto').randomBytes(32).toString('hex')+'\n',{flag:'wx'})"
+docker build -t campusfit:local .
+docker run -d --name campusfit-release --env-file .local/docker.env -p 127.0.0.1:3001:3000 campusfit:local
+docker ps --filter name=campusfit-release
+```
+
+Open [the private app](http://127.0.0.1:3001) and register. The database lives outside the container. Use `docker stop campusfit-release` and `docker start campusfit-release` to stop and resume the same image. The demo can run separately on port 3000 using `npm start`.
+
+For a future public deployment, configure an authenticated, backed-up MongoDB instance and a fresh session secret through the host’s secret manager. Place the container behind one trusted HTTPS proxy that overwrites forwarded headers and redirects HTTP to HTTPS. Restrict direct container access. Use `/health` for readiness and set `PORT` if your host requires a different internal port. Local Docker verification does not cover public DNS, TLS, or cloud database access.
 
 ## Try the demo
 
-1. Open Orbit's Full Stack Developer listing. Compare required and preferred skills, inspect **My match**, then read **Preparation**. Submit anonymous interview advice for moderation.
-2. In **Portfolio**, update an accomplishment, its associated skills, outcome and evidence URL. Reuse a project title to group several bullets. Save before navigating away. A PDF or text resume can suggest skills and supply text for review. Enter a public GitHub repository to import its metadata.
-3. Choose **Build resume**. Toggle skills and individual accomplishments, compare coverage, and switch between Modern and Classic. Print to PDF using A4 at 100% with browser headers and footers disabled. Apply to save the current selection. **Applications** retains the submitted version and shows the recruitment stage.
-4. Use the top-right account menu to switch to **Company demo**. Inspect Orbit's applications, then submit a new listing. Pasted JD text suggests tags that can be added to the required list.
-5. Switch to **Placement cell demo**. Approve the pending listing, add a sourced guide, moderate experiences, or change the recruitment stage. Staff can publish on a company's behalf, invite accounts and record authorized eligibility exceptions.
-6. Switch back to **Student demo** to see updates. Use **Match external JD** for a private draft from pasted text. External roles have no campus application action.
+1. Choose **Try a demo account**, then **student demo**. The sample student is already enrolled. Open Orbit's Full Stack Developer listing. Compare required and preferred skills, inspect **My match**, then read **Preparation**. Submit anonymous interview advice for moderation.
+2. In **Portfolio**, update an accomplishment, its associated skills, outcome and evidence URL. Reuse a project title to group several bullets. Save before navigating away. Upload a text-based PDF or TXT resume to fill blank personal and education fields, merge skills and add recognizable accomplishment bullets. Review inferred values and fill missing details before saving. The file is parsed in the browser. Enter a public GitHub repository to import its metadata.
+3. Choose **Build resume**. Expand a project to select individual bullets. Toggle skills, compare coverage, and switch between Modern and Classic. Print to PDF using A4 at 100% with browser headers and footers disabled. Apply to save the current selection. **Applications** retains the submitted version and shows the recruitment stage.
+4. Switch to **Placement cell demo** to review applications and publish listings on behalf of companies. Add a preparation guide, moderate experiences, or change the recruitment stage.
+5. Switch back to **Student demo** to see updates. Use **Match external JD** for a private draft from pasted text. External roles have no campus application action.
 
 ![One-page resume builder](docs/resume.png)
 
 ## Implementation
+
+The interface uses self-hosted Newsreader and Source Sans 3. Both SIL Open Font Licenses are included under `src/fonts/`.
 
 | Area                   | Responsibility                                                                                                                                                                               |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -47,7 +93,7 @@ Demo mode uses `campusfit_demo` and opens with a fictional student. Anyone with 
 | Node.js and Express    | `server/index.js` connects to MongoDB. `server/app.js` validates JSON with Zod, checks sessions and permissions, and scopes reads by role.                                                   |
 | MongoDB native driver  | Users hold profiles, jobs hold recruitment stages, and notes hold moderated experiences. Applications store resume snapshots with a unique student/job index. connect-mongo stores sessions. |
 
-The client loads role-specific data from `GET /api/state`. JSON POST routes handle login, logout, invitations, profile updates and job creation. Job operations live under `/api/jobs/:id/` with manage, exception, notes and apply actions. Moderators use `/api/notes/:id/approve` or `reject`. Validation errors return 400, missing access returns 401 or 403, missing resources return 404 and duplicate or closed applications return 409.
+The client loads role-specific data from `GET /api/state`. JSON POST routes handle login, logout, registration, profile updates and job creation. Staff open a season at `POST /api/seasons` and students join at `POST /api/enroll`. Job operations live under `/api/jobs/:id/` with manage, notes and apply actions. Moderators use `/api/notes/:id/approve` or `reject`. Validation errors return 400, missing access returns 401 or 403, missing resources return 404 and duplicate or closed applications return 409.
 
 ### How matching works
 
@@ -62,24 +108,24 @@ npm test
 npm run test:browser
 ```
 
-Both suites use disposable MongoDB databases. The browser test also requires installed Google Chrome. It builds the frontend, runs Playwright, refreshes the screenshots in `docs/` and writes temporary files to `.local/`.
+Both suites use disposable MongoDB databases. By default they launch their own MongoDB process. To run against an existing instance, set `$env:TEST_MONGODB_URI = "mongodb://127.0.0.1:27017"` in PowerShell before running the commands. Tests use a unique `campusfit_test_<uuid>` database for each run and drop only that database on completion. The account needs permission to create and drop those databases. Tests ignore the application's `MONGODB_URI`. The browser test also requires installed Google Chrome. It builds the frontend, runs Playwright, refreshes the screenshots in `docs/` and writes temporary files to `.local/`.
 
-- Node tests check matching, the midnight deadline, validation, role separation, publishing, eligibility, exceptions, anonymous moderation, duplicate prevention and snapshot privacy.
-- Chrome checks the desktop and mobile board, PDF page count and reimport, application submission and company review, placement controls, external matching, a mocked GitHub response, portfolio saving and overflow blocking.
+- Node tests check database health, private login, secure cookies behind HTTPS, registration, logout, matching, the midnight deadline, validation, role separation, publishing, eligibility, season enrollment, anonymous moderation, duplicate prevention and snapshot privacy.
+- Chrome checks eleven layouts at 360, 768, 1024 and 1440 pixels, role search and filtering, staff publishing, moderation, PDF page count and reimport, application submission and staff review, placement controls, external matching, a mocked GitHub response, portfolio saving and overflow blocking.
 
 ## Code0 development experience
 
 Used the local indexer bundled with the [Code0 VS Code extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0) version 2.3.2. The indexer was invoked from the terminal against local Git commits and its generated catalog inspected using Node SQLite. Codex assisted with implementation. No Code0 chat session or model-generated review was used.
 
-| Activity                         | Code0 assistance                                                                                                                                               | Independent verification and outcome                                                                                                                                                          |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| API test planning                | The first catalog at `047510b` recognized five Express routes. Comparing its routes and HTTP calls revealed that multiline job handlers needed manual tracing. | Read the handlers and exercised them against MongoDB. The moderation test exposed a string versus ObjectId mismatch. New notes now use UUID strings.                                          |
-| Shared rules refactoring         | The import graph at `e459561` linked the API, board and resume editor to `src/domain.js`.                                                                      | Compared their deadline checks, moved them to one shared function and tested the last millisecond of the application day and the start of assessment.                                         |
-| Component and submission testing | The symbol catalog identified the shared Document renderer and Builder in `src/resume.jsx`. HTTP references identified the apply action.                       | Traced both consumers of Document and checked the submitted Classic layout in Chrome. Verified the company sees the saved version and added database tests to exclude private scoring inputs. |
+| Activity                         | Code0 assistance                                                                                                                                               | Independent verification and outcome                                                                                                                                                   |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API test planning                | The first catalog at `047510b` recognized five Express routes. Comparing its routes and HTTP calls revealed that multiline job handlers needed manual tracing. | Read the handlers and exercised them against MongoDB. The moderation test exposed a string versus ObjectId mismatch. New notes now use UUID strings.                                   |
+| Shared rules refactoring         | The import graph at `e459561` linked the API, board and resume editor to `src/domain.js`.                                                                      | Compared their deadline checks, moved them to one shared function and tested the last millisecond of the application day and the start of assessment.                                  |
+| Component and submission testing | The symbol catalog identified the shared Document renderer and Builder in `src/resume.jsx`. HTTP references identified the apply action.                       | Traced both consumers of Document and checked the submitted Classic layout in Chrome. Verified staff see the saved version and added database tests to exclude private scoring inputs. |
 
 ## Limits
 
-- Single-college prototype. Staff verify invitees manually. Company access depends on the exact organization name assigned by staff. No automated email verification, key recovery, rate limiting or production deployment setup.
+- Single-college prototype. Staff accounts require manual verification in private mode. No automated email verification, password recovery, or built-in rate limiting. Add rate limits before opening access to the internet.
 - Students self-report eligibility and evidence. Scoring weights are provisional. A URL earns credit without verifying its contents. The score measures documented coverage and cannot predict hiring decisions.
 - The public GitHub importer uses the unauthenticated API and is subject to its rate limits. PDF extraction reads up to five text-based pages in files up to 5 MB. Scans need OCR elsewhere. Review descriptions and skills before saving.
 - Print fit is checked by the browser. Different fonts, browser print settings or direct API submissions can bypass the page limit. Draft changes are temporary until application. Stage tracking applies to the whole role. Refresh to see changes from another session.

@@ -1,7 +1,7 @@
 import express from "express";
 import session from "express-session";
 import { MongoStore } from "connect-mongo";
-import { randomUUID, randomBytes, createHash } from "node:crypto";
+import { randomUUID, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import {
   accepting,
@@ -53,25 +53,51 @@ const job = z.object({
   year,
   backlogs: count,
 });
-const hash = (s) => createHash("sha256").update(s).digest("hex");
+import { promisify } from "node:util";
+const derive = promisify(scrypt);
+const credentials = z.object({
+  role: z.enum(["staff", "student"]),
+  email: z.string().trim().toLowerCase().pipe(z.email()),
+  password: z.string().min(10).max(128),
+});
+async function passwordHash(password, salt) {
+  return derive(password, salt, 64, {
+    N: 32768,
+    r: 8,
+    p: 3,
+    maxmem: 64 * 1024 * 1024,
+  });
+}
 function check(ok, message, status = 400) {
   if (!ok) throw Object.assign(new Error(message), { status });
 }
 export async function createApp(
   db,
-  { demo = true, secret = randomBytes(32).toString("hex"), adminKey } = {},
+  { demo = true, secret, production = false } = {},
 ) {
   const app = express(),
     jobs = db.collection("jobs"),
+    seasons = db.collection("seasons"),
     users = db.collection("users"),
     applications = db.collection("applications"),
     notes = db.collection("notes");
   await applications.createIndex({ job: 1, student: 1 }, { unique: true });
+  await users.createIndex(
+    { email: 1 },
+    {
+      unique: true,
+      partialFilterExpression: { passwordHash: { $exists: true } },
+    },
+  );
   if (demo) {
+    await seasons.updateOne(
+      { _id: 2027 },
+      { $setOnInsert: { name: "Campus placements", students: ["student"] } },
+      { upsert: true },
+    );
     for (const [id, role, name] of [
       ["student", "student", "Aarav Shah"],
       ["staff", "staff", "Placement cell"],
-      ["company", "company", "Orbit"],
     ]) {
       await users.updateOne(
         { _id: id },
@@ -91,56 +117,113 @@ export async function createApp(
         { $setOnInsert: j },
         { upsert: true },
       );
-  } else {
-    check(adminKey?.length >= 32, "Set ADMIN_KEY to at least 32 characters");
-    await users.updateOne(
-      { _id: "staff" },
-      {
-        $set: { name: "Placement cell", role: "staff", token: hash(adminKey) },
-      },
-      { upsert: true },
-    );
   }
+  app.disable("x-powered-by");
+  const cookieName = demo ? "campusfit.demo.sid" : "campusfit.sid";
+  if (production) app.set("trust proxy", 1);
+  app.get("/health", async (req, res) => {
+    try {
+      await db.command({ ping: 1 }, { timeoutMS: 2500 });
+      res.json({ ok: true });
+    } catch {
+      res.status(503).json({ ok: false });
+    }
+  });
   app.use(express.static("dist"));
   app.use(
     "/api",
+    (req, res, next) => {
+      res.set("Cache-Control", "no-store");
+      next();
+    },
     express.json({ limit: "240kb" }),
     session({
-      secret,
+      name: cookieName,
+      secret: secret || randomBytes(32).toString("hex"),
       resave: false,
       saveUninitialized: false,
       store: MongoStore.create({ client: db.client, dbName: db.databaseName }),
-      cookie: { sameSite: "strict", maxAge: 86400000 },
+      cookie: {
+        sameSite: "strict",
+        secure: production ? "auto" : false,
+        maxAge: 86400000,
+      },
     }),
   );
   app.use("/api", async (req, res, next) => {
     if (req.method === "POST")
       check(req.is("application/json"), "Expected JSON", 415);
     req.user = await users.findOne({
-      _id: req.session.uid ?? (demo ? "student" : ""),
+      _id: req.session.uid ?? "",
+      role: { $in: ["student", "staff"] },
     });
     next();
   });
+  app.post("/api/register", async (req, res) => {
+    const { name, email, password, role } = credentials
+      .extend({ name: line })
+      .parse(req.body);
+    if (role === "staff")
+      check(
+        /\.(edu|ac\.[a-z]{2}|edu\.[a-z]{2})$/.test(email),
+        "Use a campus email address",
+        400,
+      );
+    const salt = randomBytes(16).toString("hex");
+    const pending = role === "staff" && !demo;
+    await users.insertOne({
+      _id: randomUUID(),
+      name,
+      email,
+      role,
+      pending,
+      salt,
+      passwordHash: (await passwordHash(password, salt)).toString("hex"),
+    });
+    res.status(201).json({ pending });
+  });
   app.post("/api/login", async (req, res) => {
-    const key = line.parse(req.body.key);
-    const user = await users.findOne(
-      demo && ["student", "staff", "company"].includes(key)
-        ? { _id: key }
-        : { token: hash(key) },
+    let user;
+    if (demo && ["student", "staff"].includes(req.body?.demoRole)) {
+      user = await users.findOne({ _id: req.body.demoRole });
+    } else {
+      const { email, password, role } = credentials.parse(req.body);
+      user = await users.findOne({
+        email,
+        role,
+        passwordHash: { $exists: true },
+      });
+      const digest = await passwordHash(password, user?.salt || "unknown");
+      check(
+        user && timingSafeEqual(digest, Buffer.from(user.passwordHash, "hex")),
+        "Check your role, email and password",
+        401,
+      );
+      check(
+        !user.pending,
+        "Staff registration is awaiting campus approval",
+        403,
+      );
+    }
+    await new Promise((resolve, reject) =>
+      req.session.regenerate((err) => (err ? reject(err) : resolve())),
     );
-    check(user, "Invalid access key", 401);
     req.session.uid = user._id;
     res.json({ ok: true });
   });
-  app.post("/api/logout", (req, res) =>
-    req.session.destroy(() => res.json({ ok: true })),
+  app.post("/api/logout", (req, res, next) =>
+    req.session.destroy((err) =>
+      err ? next(err) : res.clearCookie(cookieName).json({ ok: true }),
+    ),
   );
   app.get("/api/state", async ({ user: u }, res) => {
     if (!u) return res.json({ demo });
     const staff = u.role === "staff",
       student = u.role === "student";
     const feed = await jobs
-      .find(staff ? {} : student ? { published: true } : { company: u.name })
+      .find(staff ? {} : { published: true }, {
+        projection: { exceptions: 0, exempt: 0 },
+      })
       .toArray();
     const apps = await applications
       .find(
@@ -158,12 +241,17 @@ export async function createApp(
       name: u.name,
       email: u.email,
       profile: u.profile,
-      jobs: staff
-        ? feed
-        : feed.map(({ exceptions, ...j }) => ({
-            ...j,
-            exempt: student && !!exceptions?.some((e) => e.student === u._id),
-          })),
+      jobs: feed,
+      seasons:
+        staff || student
+          ? (await seasons.find().sort({ _id: -1 }).toArray()).map((s) => ({
+              name: s.name,
+              year: s._id,
+              ...(staff
+                ? { count: s.students.length }
+                : { enrolled: s.students.includes(u._id) }),
+            }))
+          : [],
       apps,
       notes: history,
     });
@@ -178,52 +266,55 @@ export async function createApp(
       next();
     };
   }
-  app.post("/api/invite", allow("staff"), async ({ body }, res) => {
-    const data = z
-      .object({
-        role: z.enum(["company", "student"]),
-        name: line,
-        email: z.email(),
-      })
-      .parse(body);
-    const key = randomBytes(24).toString("hex");
-    await users.insertOne({ ...data, _id: randomUUID(), token: hash(key) });
-    res.status(201).json({ key });
+  app.post("/api/seasons", allow("staff"), async ({ body }, res) => {
+    const data = z.object({ year, name: line }).parse(body);
+    await seasons.insertOne({ _id: data.year, name: data.name, students: [] });
+    res.status(201).json({ ok: true });
+  });
+  app.post("/api/enroll", allow("student"), async ({ body, user }, res) => {
+    const batch = year.parse(body?.year);
+    check(
+      user.profile?.year === batch,
+      "Complete your portfolio for this graduation year first",
+      403,
+    );
+    const result = await seasons.updateOne(
+      { _id: batch },
+      { $addToSet: { students: user._id } },
+    );
+    check(result.matchedCount, "Enrollment not open", 404);
+    res.json({ ok: true });
   });
   app.post("/api/profile", allow("student"), async ({ user, body }, res) => {
     const data = profile.parse(body);
     check(
       !user.email || data.email === user.email,
-      "Use your invited email address",
+      "Use your registered email address",
     );
     await users.updateOne({ _id: user._id }, { $set: { profile: data } });
     res.json({ ok: true });
   });
-  app.post(
-    "/api/jobs",
-    allow("staff", "company"),
-    async ({ user, body }, res) => {
-      const data = job.parse(body);
-      check(
-        data.required.length &&
-          !data.required.some((t) => contains(data.preferred, t)),
-        "Choose required skills and keep preferred skills separate",
-      );
-      check(accepting(data), "Deadline has passed");
-      if (user.role === "company") data.company = user.name;
-      const id = randomUUID();
-      await jobs.insertOne({
-        ...data,
-        _id: id,
-        owner: user.role,
-        stage: stages[0],
-        published: user.role === "staff",
-        prep: "",
-        source: "",
-      });
-      res.status(201).json({ id });
-    },
-  );
+  app.post("/api/jobs", allow("staff"), async ({ user, body }, res) => {
+    const data = job.parse(body);
+    check(
+      data.required.length &&
+        !data.required.some((t) => contains(data.preferred, t)),
+      "Choose required skills and keep preferred skills separate",
+    );
+    check(accepting(data), "Deadline has passed");
+
+    const id = randomUUID();
+    await jobs.insertOne({
+      ...data,
+      _id: id,
+      owner: user.role,
+      stage: stages[0],
+      published: true,
+      prep: "",
+      source: "",
+    });
+    res.status(201).json({ id });
+  });
   app.post(
     "/api/jobs/:id/manage",
     allow("staff"),
@@ -241,26 +332,6 @@ export async function createApp(
     },
   );
   app.post(
-    "/api/jobs/:id/exception",
-    allow("staff"),
-    async ({ params, body }, res) => {
-      const { email, reason } = z
-        .object({ email: z.email(), reason: line })
-        .parse(body);
-      const student = await users.findOne({
-        role: "student",
-        $or: [{ email }, { _id: "student", "profile.email": email }],
-      });
-      check(student, "Student not found", 404);
-      const result = await jobs.updateOne(
-        { _id: params.id },
-        { $addToSet: { exceptions: { student: student._id, email, reason } } },
-      );
-      check(result.matchedCount, "Listing not found", 404);
-      res.json({ ok: true });
-    },
-  );
-  app.post(
     "/api/jobs/:id/apply",
     allow("student"),
     async ({ user, params, body }, res) => {
@@ -268,10 +339,13 @@ export async function createApp(
       check(listing, "Listing not found", 404);
       check(accepting(listing), "Applications closed", 409);
       check(
-        user.profile &&
-          (!gaps(user.profile, listing).length ||
-            listing.exceptions?.some((e) => e.student === user._id)),
+        user.profile && !gaps(user.profile, listing).length,
         "Check your eligibility",
+        403,
+      );
+      check(
+        await seasons.findOne({ _id: listing.year, students: user._id }),
+        "Enroll for campus placements first",
         403,
       );
       const selection = z
@@ -350,7 +424,14 @@ export async function createApp(
         .json({ error: issue.path.join(".") + " — " + issue.message });
     }
     if (err.code === 11000)
-      return res.status(409).json({ error: "Already applied" });
+      return res.status(409).json({
+        error:
+          req.path === "/api/register"
+            ? "Email already registered"
+            : req.path === "/api/seasons"
+              ? "Enrollment already exists for this year"
+              : "Already applied",
+      });
     if (!err.status) console.error(err);
     res.status(err.status || 500).json({
       error: err.type
