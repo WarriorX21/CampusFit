@@ -38,6 +38,34 @@ try {
     await p.setViewportSize(size);
   }
   await p.goto("http://127.0.0.1:" + server.address().port);
+  const live = await b.newPage({ viewport: { width: 390, height: 844 } });
+  live.setDefaultTimeout(5000);
+  const calls = [];
+  await live.route("**/api/**", (route) => {
+    calls.push(route.request().url());
+    return route.fulfill({ json: { demo: false } });
+  });
+  await live.goto(p.url());
+  const demoClick = (name) =>
+    live.getByRole("button", { name, exact: true }).click();
+  await demoClick("Student demo");
+  await demoClick("Build resume");
+  await demoClick("Apply now");
+  await live.getByText("Application submitted").waitFor();
+  await live.locator(".account button").first().click();
+  await demoClick("Staff demo");
+  await live.locator("#detail nav").getByText("Applications").click();
+  await live.getByText("Aarav Shah", { exact: true }).first().waitFor();
+  await live.locator(".account button").first().click();
+  await demoClick("Exit demo");
+  await demoClick("Staff demo");
+  await live.locator("#detail nav").getByText("Applications").click();
+  await live.getByText("No applications yet.").waitFor();
+  assert.equal(calls.length, 1);
+  await live.close();
+  console.log(
+    "Public demos share a tab, reset on exit and make no extra API calls",
+  );
   await checkLayout("login");
   assert.equal(await p.getByRole("button", { name: /company/i }).count(), 0);
   await click("Create account");
@@ -49,15 +77,13 @@ try {
   await p.getByLabel("Email", { exact: true }).fill("test.student@example.com");
   await p.getByLabel("Password").fill("student-example");
   await click("Sign in");
-  await p
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "profile.txt",
-      mimeType: "text/plain",
-      buffer: Buffer.from(
-        "Test Name\nEducation\nExample College\nB.Tech in Information Technology\n2023 - 2027\nCGPA: 8.4\nProjects\nStore\n• Built React storefronts.",
-      ),
-    });
+  await p.locator("input[type=file]").setInputFiles({
+    name: "profile.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from(
+      "Test Name\nEducation\nExample College\nB.Tech in Information Technology\n2023 - 2027\nCGPA: 8.4\nProjects\nStore\n• Built React storefronts.",
+    ),
+  });
   await p.getByText(/Still needed/).waitFor();
   assert.equal(await p.inputValue("input[name=college]"), "Example College");
   assert.equal(await p.inputValue("input[name=branch]"), "IT");
@@ -71,8 +97,7 @@ try {
   await p.getByText("Enrolled", { exact: true }).waitFor();
   await p.locator(".account button").first().click();
   await click("Sign out");
-  await p.locator("summary").click();
-  await click("student demo");
+  await click("Student demo");
   await p.waitForSelector(".card");
   await checkLayout("board");
   await p.screenshot({
@@ -129,7 +154,7 @@ try {
   await p.screenshot({ path: ".local/mobile.png" });
   assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
   await p.locator(".account button").first().click();
-  await click("Placement cell demo");
+  await click("Staff demo");
   await p.locator("#detail nav").getByText("Applications").click();
   await p.locator("summary").click();
   await p.getByText("aarav@example.com", { exact: false }).first().waitFor();

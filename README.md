@@ -2,6 +2,15 @@
 
 CampusFit helps students decide what to prepare and what to put on a one-page resume for each campus role. Companies define requirements, the placement cell reviews listings and publishes guidance, and students reuse individual accomplishments across applications.
 
+## Live demo
+
+[Open CampusFit](https://campus-fit-three.vercel.app/) and choose **Student demo** or **Staff demo** on the sign-in page. No account or password is needed.
+
+- **Student demo** — Compare your sample portfolio with a job, tailor a one-page resume, and apply.
+- **Staff demo** — Review applications, post roles, open enrollment, and moderate interview advice.
+
+Try applying to Orbit as a student, then choose **Staff demo** from the top-right account menu and open Orbit’s **Applications** tab. Both views share sample data in the current browser tab. **Exit demo** or refresh to reset. Live demos do not grant access to real student records or write changes to MongoDB. Use fictional data only.
+
 ![Student opportunity board](docs/opportunities.png)
 
 ## Deploy to Vercel
@@ -41,7 +50,7 @@ Optional settings in a local `.env` file
 | PORT           | Change the HTTP port from 3000                                                                        |
 | SESSION_SECRET | Set a random 32–120 character session signing secret to use private mode.                             |
 
-Demo mode uses `campusfit_demo`. Choose **Try a demo account** for existing sample data or register a new account. Anyone with demo access can switch roles. **Use synthetic data only.** Private mode uses a separate `campusfit` database and has no demo shortcuts. Sessions last up to 24 hours. Keep the session secret private and stable across restarts.
+Demo mode uses `campusfit_demo`. Choose **Student demo** or **Staff demo** for existing sample data or register a new account. Anyone with demo access can switch roles. **Use synthetic data only.** Private mode uses a separate `campusfit` database and rejects demo logins at the API. The public demo runs entirely in browser memory. Sessions last up to 24 hours. Keep the session secret private and stable across restarts.
 
 ## Accounts and enrollment
 
@@ -74,10 +83,10 @@ For a future public deployment, configure an authenticated, backed-up MongoDB in
 
 ## Try the demo
 
-1. Choose **Try a demo account**, then **student demo**. The sample student is already enrolled. Open Orbit's Full Stack Developer listing. Compare required and preferred skills, inspect **My match**, then read **Preparation**. Submit anonymous interview advice for moderation.
+1. Choose **Student demo**. The sample student is already enrolled. Open Orbit's Full Stack Developer listing. Compare required and preferred skills, inspect **My match**, then read **Preparation**. Submit anonymous interview advice for moderation.
 2. In **Portfolio**, update an accomplishment, its associated skills, outcome and evidence URL. Reuse a project title to group several bullets. Save before navigating away. Upload a text-based PDF or TXT resume to fill blank personal and education fields, merge skills and add recognizable accomplishment bullets. Review inferred values and fill missing details before saving. The file is parsed in the browser. Enter a public GitHub repository to import its metadata.
 3. Choose **Build resume**. Expand a project to select individual bullets. Toggle skills, compare coverage, and switch between Modern and Classic. Print to PDF using A4 at 100% with browser headers and footers disabled. Apply to save the current selection. **Applications** retains the submitted version and shows the recruitment stage.
-4. Switch to **Placement cell demo** to review applications and publish listings on behalf of companies. Add a preparation guide, moderate experiences, or change the recruitment stage.
+4. Switch to **Staff demo** to review applications and publish listings on behalf of companies. Add a preparation guide, moderate experiences, or change the recruitment stage.
 5. Switch back to **Student demo** to see updates. Use **Match external JD** for a private draft from pasted text. External roles have no campus application action.
 
 ![One-page resume builder](docs/resume.png)

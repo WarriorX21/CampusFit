@@ -39,6 +39,7 @@ import {
   Prep,
 } from "./forms.jsx";
 import { Builder, Document } from "./resume.jsx";
+import { createDemo } from "./demo.js";
 import "./style.css";
 
 async function api(path, body) {
@@ -60,7 +61,7 @@ async function api(path, body) {
 }
 const roles = {
   student: "Student",
-  staff: "Placement cell",
+  staff: "Staff",
 };
 function App() {
   const [data, set] = useState({}),
@@ -71,6 +72,7 @@ function App() {
     [menu, toggle] = useState(false),
     [external, setExternal] = useState();
   const account = useRef(null);
+  const sandbox = useRef(null);
   useEffect(() => {
     if (!menu) return;
     function close(e) {
@@ -105,7 +107,7 @@ function App() {
     }
   }
   async function refresh() {
-    set(await api("state"));
+    set(await (sandbox.current || api)("state"));
   }
   useEffect(() => {
     run(refresh);
@@ -122,7 +124,13 @@ function App() {
   }
   async function save(path, body, msg, next) {
     return run(async () => {
-      const result = await api(path, body);
+      if (sandbox.current && path === "logout") {
+        sandbox.current = null;
+        set({ demo: false });
+        navigate("Login");
+        return;
+      }
+      const result = await (sandbox.current || api)(path, body);
       await refresh();
       if (next) navigate(next);
       say(msg);
@@ -130,6 +138,7 @@ function App() {
     });
   }
   const login = (credentials) => {
+    if (credentials.demoRole && !data.demo) sandbox.current = createDemo();
     select("");
     setExternal(null);
     save("login", credentials, "", "Opportunities");
@@ -204,7 +213,7 @@ function App() {
                         </button>
                       ))}
                     <button onClick={() => save("logout", {}, "", "Login")}>
-                      Sign out
+                      {sandbox.current ? "Exit demo" : "Sign out"}
                     </button>
                   </aside>
                 )}

@@ -516,17 +516,26 @@ export function Auth({ data, login, run, api, say, busy }) {
       >
         {register ? "Already registered? Sign in" : "Create account"}
       </button>
-      {data.demo && (
-        <details>
-          <summary>Try a demo account</summary>
+      {!register && (
+        <section className="block">
+          <h3>Try CampusFit</h3>
+          <p>
+            {data.demo
+              ? "Explore sample accounts."
+              : "No sign-in needed. Switch roles from the account menu. Refresh or exit to reset."}
+          </p>
           <div className="actions">
             {["student", "staff"].map((demoRole) => (
-              <button key={demoRole} onClick={() => login({ demoRole })}>
-                {demoRole} demo
+              <button
+                disabled={busy}
+                key={demoRole}
+                onClick={() => login({ demoRole })}
+              >
+                {demoRole === "student" ? "Student" : "Staff"} demo
               </button>
             ))}
           </div>
-        </details>
+        </section>
       )}
     </section>
   );
