@@ -19,11 +19,11 @@ Without configuration, the server launches a real MongoDB process on loopback th
 
 Optional settings in a local `.env` file
 
-| Variable | Effect |
-| --- | --- |
+| Variable    | Effect                                                                                                |
+| ----------- | ----------------------------------------------------------------------------------------------------- |
 | MONGODB_URI | Use an existing MongoDB instance, e.g. `mongodb://127.0.0.1:27017`. The app selects its own database. |
-| PORT | Change the HTTP port from 3000 |
-| ADMIN_KEY | Set a random secret of 32–120 characters for invite-only mode. Sign in with it as placement staff. |
+| PORT        | Change the HTTP port from 3000                                                                        |
+| ADMIN_KEY   | Set a random secret of 32–120 characters for invite-only mode. Sign in with it as placement staff.    |
 
 Demo mode uses `campusfit_demo` and opens with a fictional student. Anyone with access can switch roles. **Use synthetic data only.** Invite-only mode uses a separate `campusfit` database without sample accounts. Staff manually verify recipients and share generated access keys privately. These keys are reusable passwords. Only their hashes are stored. Restarting invalidates sessions. Never commit keys, connection strings or local data.
 
@@ -40,12 +40,12 @@ Demo mode uses `campusfit_demo` and opens with a fictional student. Anyone with 
 
 ## Implementation
 
-| Area | Responsibility |
-| --- | --- |
-| React, Vite and Lucide | `src/main.jsx` handles navigation, opportunity search and API state. `src/forms.jsx` handles editing, imports and moderation. `src/resume.jsx` renders the builder and submitted documents. |
-| Shared JavaScript | `src/domain.js` contains pure matching, eligibility, deadline and draft selection functions. |
-| Node.js and Express | `server/index.js` connects to MongoDB. `server/app.js` validates JSON with Zod, checks sessions and permissions, and scopes reads by role. |
-| MongoDB native driver | Users hold profiles, jobs hold recruitment stages, and notes hold moderated experiences. Applications store resume snapshots with a unique student/job index. connect-mongo stores sessions. |
+| Area                   | Responsibility                                                                                                                                                                               |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| React, Vite and Lucide | `src/main.jsx` handles navigation, opportunity search and API state. `src/forms.jsx` handles editing, imports and moderation. `src/resume.jsx` renders the builder and submitted documents.  |
+| Shared JavaScript      | `src/domain.js` contains pure matching, eligibility, deadline and draft selection functions.                                                                                                 |
+| Node.js and Express    | `server/index.js` connects to MongoDB. `server/app.js` validates JSON with Zod, checks sessions and permissions, and scopes reads by role.                                                   |
+| MongoDB native driver  | Users hold profiles, jobs hold recruitment stages, and notes hold moderated experiences. Applications store resume snapshots with a unique student/job index. connect-mongo stores sessions. |
 
 The client loads role-specific data from `GET /api/state`. JSON POST routes handle login, logout, invitations, profile updates and job creation. Job operations live under `/api/jobs/:id/` with manage, exception, notes and apply actions. Moderators use `/api/notes/:id/approve` or `reject`. Validation errors return 400, missing access returns 401 or 403, missing resources return 404 and duplicate or closed applications return 409.
 
@@ -71,11 +71,11 @@ Both suites use disposable MongoDB databases. The browser test also requires ins
 
 Used the local indexer bundled with the [Code0 VS Code extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0) version 2.3.2. The indexer was invoked from the terminal against local Git commits and its generated catalog inspected using Node SQLite. Codex assisted with implementation. No Code0 chat session or model-generated review was used.
 
-| Activity | Code0 assistance | Independent verification and outcome |
-| --- | --- | --- |
-| API test planning | The first catalog at `047510b` recognized five Express routes. Comparing its routes and HTTP calls revealed that multiline job handlers needed manual tracing. | Read the handlers and exercised them against MongoDB. The moderation test exposed a string versus ObjectId mismatch. New notes now use UUID strings. |
-| Shared rules refactoring | The import graph at `e459561` linked the API, board and resume editor to `src/domain.js`. | Compared their deadline checks, moved them to one shared function and tested the last millisecond of the application day and the start of assessment. |
-| Component and submission testing | The symbol catalog identified the shared Document renderer and Builder in `src/resume.jsx`. HTTP references identified the apply action. | Traced both consumers of Document and checked the submitted Classic layout in Chrome. Verified the company sees the saved version and added database tests to exclude private scoring inputs. |
+| Activity                         | Code0 assistance                                                                                                                                               | Independent verification and outcome                                                                                                                                                          |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API test planning                | The first catalog at `047510b` recognized five Express routes. Comparing its routes and HTTP calls revealed that multiline job handlers needed manual tracing. | Read the handlers and exercised them against MongoDB. The moderation test exposed a string versus ObjectId mismatch. New notes now use UUID strings.                                          |
+| Shared rules refactoring         | The import graph at `e459561` linked the API, board and resume editor to `src/domain.js`.                                                                      | Compared their deadline checks, moved them to one shared function and tested the last millisecond of the application day and the start of assessment.                                         |
+| Component and submission testing | The symbol catalog identified the shared Document renderer and Builder in `src/resume.jsx`. HTTP references identified the apply action.                       | Traced both consumers of Document and checked the submitted Classic layout in Chrome. Verified the company sees the saved version and added database tests to exclude private scoring inputs. |
 
 ## Limits
 
@@ -84,4 +84,3 @@ Used the local indexer bundled with the [Code0 VS Code extension](https://market
 - The public GitHub importer uses the unauthenticated API and is subject to its rate limits. PDF extraction reads up to five text-based pages in files up to 5 MB. Scans need OCR elsewhere. Review descriptions and skills before saving.
 - Print fit is checked by the browser. Different fonts, browser print settings or direct API submissions can bypass the page limit. Draft changes are temporary until application. Stage tracking applies to the whole role. Refresh to see changes from another session.
 - No Superset connection, paid AI calls, hosted assessments or offer management.
-
