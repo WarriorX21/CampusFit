@@ -270,7 +270,12 @@ export async function createApp(
         404,
       );
       const data = z.object({ year, text: note.min(1) }).parse(body);
-      await notes.insertOne({ ...data, job: params.id, approved: false });
+      await notes.insertOne({
+        _id: randomUUID(),
+        ...data,
+        job: params.id,
+        approved: false,
+      });
       res.status(201).json({ ok: true });
     },
   );
@@ -306,15 +311,13 @@ export async function createApp(
     if (err.code === 11000)
       return res.status(409).json({ error: "Already applied" });
     if (!err.status) console.error(err);
-    res
-      .status(err.status || 500)
-      .json({
-        error: err.type
-          ? "Invalid request body"
-          : err.status
-            ? err.message
-            : "Database or server error. Please retry.",
-      });
+    res.status(err.status || 500).json({
+      error: err.type
+        ? "Invalid request body"
+        : err.status
+          ? err.message
+          : "Database or server error. Please retry.",
+    });
   });
   return app;
 }

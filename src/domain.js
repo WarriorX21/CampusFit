@@ -62,9 +62,10 @@ export function draft(p, j) {
     ...p,
     skills: skills(p)
       .sort((a, b) => rank(b) - rank(a))
+      .filter((t) => rank(t) > 0)
       .slice(0, 12),
     items: p.items
-      .slice()
+      .filter((i) => i.tags.some(rank))
       .sort((a, b) => value(b) - value(a))
       .slice(0, 6),
     style: "Modern",
